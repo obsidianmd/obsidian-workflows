@@ -2,6 +2,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import * as v8 from 'node:v8'
 import * as core from '@actions/core'
 import * as exec from '@actions/exec'
 import { ensureUserDeps } from './deps.js'
@@ -695,6 +696,34 @@ export default [
 `
 }
 
+/**
+ * Node caps its heap near 2 GB on a machine with less than 15 GB of memory
+ * and near 4 GB above that, however much of it is free. Type-aware linting
+ * keeps the whole TypeScript program and the checker's state for every
+ * linted file until it exits, so a large plugin runs out of heap on a runner
+ * that has memory to spare. Half of the memory leaves room for what Node
+ * holds outside the heap and for the action itself.
+ */
+export function scannerEslintNodeOptions(
+  nodeOptions: string | undefined,
+  memoryBytes: number,
+  defaultHeapBytes: number
+): string | undefined {
+  if (nodeOptions?.includes('--max-old-space-size')) return nodeOptions
+  if (memoryBytes / 2 <= defaultHeapBytes) return nodeOptions
+  const heapMb = Math.floor(memoryBytes / 2 / 1024 / 1024)
+  return [nodeOptions, `--max-old-space-size=${heapMb}`]
+    .filter(Boolean)
+    .join(' ')
+}
+
+/** The memory this process may use: the container's limit where there is one. */
+export function availableMemoryBytes(): number {
+  const total = os.totalmem()
+  const constrained = process.constrainedMemory()
+  return constrained > 0 && constrained < total ? constrained : total
+}
+
 async function runScannerEslint(workspacePath: string): Promise<Finding[]> {
   const hasTsconfig = fs.existsSync(path.join(workspacePath, 'tsconfig.json'))
 
@@ -733,6 +762,11 @@ async function runScannerEslint(workspacePath: string): Promise<Finding[]> {
       path.join(scannerDir, 'node_modules'),
       path.join(workspacePath, 'node_modules')
     ].join(path.delimiter)
+    const nodeOptions = scannerEslintNodeOptions(
+      process.env.NODE_OPTIONS,
+      availableMemoryBytes(),
+      v8.getHeapStatistics().heap_size_limit
+    )
 
     const output = await exec.getExecOutput(
       'npx',
@@ -752,7 +786,8 @@ async function runScannerEslint(workspacePath: string): Promise<Finding[]> {
         ignoreReturnCode: true,
         env: {
           ...process.env,
-          NODE_PATH: nodePath
+          NODE_PATH: nodePath,
+          ...(nodeOptions ? { NODE_OPTIONS: nodeOptions } : {})
         }
       }
     )

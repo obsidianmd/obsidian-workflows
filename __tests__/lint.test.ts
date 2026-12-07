@@ -2,6 +2,7 @@ import { jest } from '@jest/globals'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import * as v8 from 'node:v8'
 import * as core from '../__fixtures__/core.js'
 
 const execMock = jest.fn<(...args: unknown[]) => Promise<number>>()
@@ -20,10 +21,12 @@ jest.unstable_mockModule('@actions/exec', () => ({
 }))
 
 const {
+  availableMemoryBytes,
   getMinElectronVersion,
   parseStylelintOutput,
   parseEslintOutput,
-  runLint
+  runLint,
+  scannerEslintNodeOptions
 } = await import('../src/lint.js')
 
 describe('getMinElectronVersion', () => {
@@ -230,6 +233,60 @@ describe('ESLint findings', () => {
     expect(core.info).toHaveBeenCalledWith(
       expect.stringContaining('without type-aware rules')
     )
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+})
+
+describe('Scanner ESLint heap', () => {
+  const gb = 1024 * 1024 * 1024
+
+  it('gives ESLint half of the memory where Node would take less', () => {
+    expect(scannerEslintNodeOptions(undefined, 16 * gb, 4.2 * gb)).toBe(
+      '--max-old-space-size=8192'
+    )
+    expect(scannerEslintNodeOptions(undefined, 8 * gb, 2.2 * gb)).toBe(
+      '--max-old-space-size=4096'
+    )
+  })
+
+  it('keeps the options that are already set', () => {
+    expect(
+      scannerEslintNodeOptions('--no-deprecation', 16 * gb, 4.2 * gb)
+    ).toBe('--no-deprecation --max-old-space-size=8192')
+  })
+
+  it('leaves a heap size the caller chose', () => {
+    expect(
+      scannerEslintNodeOptions('--max-old-space-size=3000', 16 * gb, 4.2 * gb)
+    ).toBe('--max-old-space-size=3000')
+  })
+
+  it('never lowers the heap Node would take by itself', () => {
+    expect(scannerEslintNodeOptions(undefined, 4 * gb, 2.2 * gb)).toBe(
+      undefined
+    )
+  })
+
+  it('passes the heap size to the scanner ESLint run', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-test-'))
+    fs.writeFileSync(path.join(dir, 'tsconfig.json'), '{}')
+    execMock.mockResolvedValue(0)
+    getExecOutputMock.mockClear()
+    getExecOutputMock.mockResolvedValue({
+      exitCode: 0,
+      stdout: '[]',
+      stderr: ''
+    })
+    await runLint(dir, 'plugin', true, 'pr')
+    const eslintCall = getExecOutputMock.mock.calls.find(
+      (call) => Array.isArray(call[1]) && call[1].includes('eslint')
+    )
+    const options = eslintCall?.[2] as { env: Record<string, string> }
+    const raised =
+      availableMemoryBytes() / 2 > v8.getHeapStatistics().heap_size_limit
+    expect(
+      /--max-old-space-size=\d+/.test(options.env.NODE_OPTIONS ?? '')
+    ).toBe(raised)
     fs.rmSync(dir, { recursive: true, force: true })
   })
 })
