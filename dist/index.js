@@ -65148,7 +65148,7 @@ function checkArtifactBundle(workspacePath, projectType) {
     if (/\b(?:__awaiter|__generator|__spreadArray)\b/.test(bundle)) {
         results.push(finding('bundle-es5-helpers', 'The bundle contains ES5 compatibility helpers.', 'recommendation', 'failed', bundlePath));
     }
-    if (/AGFz[A-Za-z0-9+/=]{8,}/.test(bundle)) {
+    if (/AGFz[A-Za-z0-9+/=]{8}/.test(bundle)) {
         results.push(finding('bundle-inline-wasm', 'The bundle contains inline base64 data with a WebAssembly magic header.', 'warning', 'failed', bundlePath));
     }
     const wasmReferences = collectWasmReferences(bundle);
