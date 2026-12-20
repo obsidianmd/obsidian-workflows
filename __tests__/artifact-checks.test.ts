@@ -63,7 +63,7 @@ describe('artifact preflight', () => {
       (file) => file === path.join('/workspace', 'main.js')
     )
     readFileSyncMock.mockReturnValue(
-      `const mod = load("AGFzbQEAAAA${'A'.repeat(600_000)}")\n` +
+      `const mod = load("AGFzbQEAAAA${'A'.repeat(6_000_000)}")\n` +
         'const parser = await import("./web-tree-sitter.wasm")'
     )
 
@@ -71,9 +71,22 @@ describe('artifact preflight', () => {
     const findings = checkArtifactBundle('/workspace', 'plugin')
 
     expect(Date.now() - startedAt).toBeLessThan(5_000)
+    expect(findings).toContainEqual(
+      expect.objectContaining({
+        ruleId: 'bundle-inline-wasm',
+        severity: 'warning'
+      })
+    )
     expect(
       findings.find(({ ruleId }) => ruleId === 'bundle-wasm-reference')?.message
     ).toContain('./web-tree-sitter.wasm')
+  })
+
+  it('ignores an incomplete inline Wasm header', () => {
+    existsSyncMock.mockReturnValue(true)
+    readFileSyncMock.mockReturnValue('const data = "AGFzbQEAAAA"')
+
+    expect(checkArtifactBundle('/workspace', 'plugin')).toEqual([])
   })
 
   it('caps the deduplicated external domain list at twenty', () => {

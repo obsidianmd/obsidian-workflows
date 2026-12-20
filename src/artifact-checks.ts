@@ -117,7 +117,7 @@ export function checkArtifactBundle(
     )
   }
 
-  if (/AGFz[A-Za-z0-9+/=]{8,}/.test(bundle)) {
+  if (/AGFz[A-Za-z0-9+/=]{8}/.test(bundle)) {
     results.push(
       finding(
         'bundle-inline-wasm',
