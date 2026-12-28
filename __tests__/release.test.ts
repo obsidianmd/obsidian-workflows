@@ -85,6 +85,8 @@ describe('release validation', () => {
     readManifestMock.mockReturnValue({ version: '2.0.0' })
     expect(validateManifestConsistency('/workspace')[0]).toMatchObject({
       ruleId: 'release-manifest-version-mismatch',
+      enforcement: 'policy',
+      severity: 'error',
       status: 'failed'
     })
   })
