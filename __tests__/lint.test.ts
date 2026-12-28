@@ -20,6 +20,7 @@ jest.unstable_mockModule('@actions/exec', () => ({
 }))
 
 const {
+  crashReason,
   getMinElectronVersion,
   parseStylelintOutput,
   parseEslintOutput,
@@ -124,18 +125,23 @@ describe('Stylelint findings', () => {
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
-  it('returns inconclusive for unparsable output', async () => {
+  it('warns with the cause when Stylelint crashes', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-test-'))
     fs.writeFileSync(path.join(dir, 'theme.css'), 'body {}')
     execMock.mockResolvedValue(0)
     getExecOutputMock.mockResolvedValue({
       exitCode: 2,
       stdout: 'not json',
-      stderr: 'crash'
+      stderr: 'Error: Could not find "plugin"\n    at load (index.mjs:1:1)'
     })
     const findings = await runLint(dir, 'theme', true, 'pr')
     expect(findings).toContainEqual(
-      expect.objectContaining({ status: 'inconclusive' })
+      expect.objectContaining({
+        ruleId: 'scanner-stylelint-execution-failed',
+        status: 'inconclusive',
+        severity: 'warning',
+        message: expect.stringMatching(/Could not find "plugin"$/)
+      })
     )
     fs.rmSync(dir, { recursive: true, force: true })
   })
@@ -160,6 +166,38 @@ describe('Stylelint findings', () => {
     )
     expect(stylelintCalls).toHaveLength(0)
     fs.rmSync(dir, { recursive: true, force: true })
+  })
+})
+
+describe('crashReason', () => {
+  it.each([
+    [
+      'a rule crash',
+      [
+        'Oops! Something went wrong! :(',
+        '',
+        'ESLint: 9.37.0',
+        '',
+        'TypeError: Invalid version. Must be a string. Got type "object".',
+        'Occurred while linting /repo/src/main.ts:21',
+        'Rule: "obsidianmd/no-unsupported-api"',
+        '    at new SemVer (/scanner/node_modules/semver/classes/semver.js:37:13)'
+      ],
+      'TypeError: Invalid version. Must be a string. Got type "object". Occurred while linting /repo/src/main.ts:21 Rule: "obsidianmd/no-unsupported-api"'
+    ],
+    [
+      'running out of memory',
+      [
+        '<--- Last few GCs --->',
+        '',
+        'FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory',
+        '----- Native stack trace -----'
+      ],
+      'FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory'
+    ],
+    ['output with no error line', ['Killed'], 'See the log for its output.']
+  ])('describes %s', (_name, stderr, expected) => {
+    expect(crashReason(stderr.join('\n'))).toBe(expected)
   })
 })
 
@@ -215,6 +253,40 @@ describe('ESLint findings', () => {
       status: 'inconclusive',
       severity: 'recommendation'
     })
+  })
+
+  it('warns when ESLint crashes', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-test-'))
+    execMock.mockResolvedValue(0)
+    getExecOutputMock.mockResolvedValue({
+      exitCode: 2,
+      stdout: '',
+      stderr: 'TypeError: Invalid version.'
+    })
+    const findings = await runLint(dir, 'plugin', true, 'pr')
+    expect(findings).toContainEqual(
+      expect.objectContaining({
+        ruleId: 'scanner-eslint-execution-failed',
+        status: 'inconclusive',
+        severity: 'warning',
+        message: expect.stringContaining('TypeError: Invalid version.')
+      })
+    )
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('warns when the scanner dependencies cannot be installed', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-test-'))
+    execMock.mockResolvedValue(1)
+    const findings = await runLint(dir, 'plugin', true, 'pr')
+    expect(findings).toContainEqual(
+      expect.objectContaining({
+        ruleId: 'scanner-eslint-setup-failed',
+        status: 'inconclusive',
+        severity: 'warning'
+      })
+    )
+    fs.rmSync(dir, { recursive: true, force: true })
   })
 
   it('generates a config without type-aware rules when tsconfig is absent', async () => {

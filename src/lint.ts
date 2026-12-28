@@ -374,6 +374,38 @@ async function createScannerDepsDir(
   return tempDir
 }
 
+/** Returns the error a linter died with, without its stack trace. */
+export function crashReason(stderr: string): string {
+  const lines = stderr.split('\n').map((line) => line.trim())
+  const start = lines.findIndex((line) =>
+    /^(\w*Error|FATAL ERROR)\b/.test(line)
+  )
+  if (start === -1) return 'See the log for its output.'
+
+  const length = lines
+    .slice(start)
+    .findIndex((line) => line === '' || /^(at |-----)/.test(line))
+  return lines
+    .slice(start, length === -1 ? undefined : start + length)
+    .join(' ')
+}
+
+function scannerLintNotRun(
+  linter: 'eslint' | 'stylelint',
+  failure: 'setup-failed' | 'execution-failed',
+  message: string
+): Finding {
+  return {
+    ruleId: `scanner-${linter}-${failure}`,
+    enforcement: 'policy',
+    check: `scanner-${linter}`,
+    message,
+    severity: 'warning',
+    status: 'inconclusive',
+    coverage: 'unavailable'
+  }
+}
+
 async function runUserLint(workspacePath: string): Promise<Finding[]> {
   const results: Finding[] = []
 
@@ -449,15 +481,11 @@ async function runScannerStylelint(
     scannerDir = await createScannerDepsDir(SCANNER_STYLELINT_DEPS)
   } catch {
     return [
-      {
-        ruleId: 'scanner-stylelint-setup-failed',
-        enforcement: 'policy',
-        message: 'Failed to install scanner stylelint dependencies.',
-        severity: 'recommendation',
-        status: 'inconclusive',
-        coverage: 'unavailable',
-        check: 'scanner-stylelint'
-      }
+      scannerLintNotRun(
+        'stylelint',
+        'setup-failed',
+        'Failed to install scanner stylelint dependencies, so its checks did not run.'
+      )
     ]
   }
 
@@ -513,27 +541,19 @@ async function runScannerStylelint(
       // Report execution uncertainty rather than assigning malformed tool output to the author.
     }
     return [
-      {
-        ruleId: 'scanner-stylelint-execution-failed',
-        enforcement: 'policy',
-        check: 'scanner-stylelint',
-        message: `Scanner Stylelint did not produce usable JSON (exit code ${output.exitCode}).`,
-        severity: 'recommendation',
-        status: 'inconclusive',
-        coverage: 'unavailable'
-      }
+      scannerLintNotRun(
+        'stylelint',
+        'execution-failed',
+        `Scanner Stylelint did not produce usable JSON (exit code ${output.exitCode}), so its checks did not run. ${crashReason(output.stderr)}`
+      )
     ]
   } catch (error) {
     return [
-      {
-        ruleId: 'scanner-stylelint-execution-failed',
-        enforcement: 'policy',
-        check: 'scanner-stylelint',
-        message: `Scanner Stylelint could not run: ${error instanceof Error ? error.message : String(error)}.`,
-        severity: 'recommendation',
-        status: 'inconclusive',
-        coverage: 'unavailable'
-      }
+      scannerLintNotRun(
+        'stylelint',
+        'execution-failed',
+        `Scanner Stylelint could not run: ${error instanceof Error ? error.message : String(error)}.`
+      )
     ]
   } finally {
     fs.rmSync(scannerDir, { recursive: true, force: true })
@@ -706,15 +726,11 @@ async function runScannerEslint(workspacePath: string): Promise<Finding[]> {
     scannerDir = await createScannerDepsDir(SCANNER_ESLINT_DEPS)
   } catch {
     return [
-      {
-        ruleId: 'scanner-eslint-setup-failed',
-        enforcement: 'policy',
-        message: 'Failed to install scanner ESLint dependencies.',
-        severity: 'recommendation',
-        status: 'inconclusive',
-        coverage: 'unavailable',
-        check: 'scanner-eslint'
-      }
+      scannerLintNotRun(
+        'eslint',
+        'setup-failed',
+        'Failed to install scanner ESLint dependencies, so its checks did not run.'
+      )
     ]
   }
 
@@ -795,27 +811,19 @@ async function runScannerEslint(workspacePath: string): Promise<Finding[]> {
       // Report execution uncertainty rather than assigning malformed tool output to the author.
     }
     return [
-      {
-        ruleId: 'scanner-eslint-execution-failed',
-        enforcement: 'policy',
-        check: 'scanner-eslint',
-        message: `Scanner ESLint did not produce usable JSON (exit code ${output.exitCode}).`,
-        severity: 'recommendation',
-        status: 'inconclusive',
-        coverage: 'unavailable'
-      }
+      scannerLintNotRun(
+        'eslint',
+        'execution-failed',
+        `Scanner ESLint did not produce usable JSON (exit code ${output.exitCode}), so its checks did not run. ${crashReason(output.stderr)}`
+      )
     ]
   } catch (error) {
     return [
-      {
-        ruleId: 'scanner-eslint-execution-failed',
-        enforcement: 'policy',
-        check: 'scanner-eslint',
-        message: `Scanner ESLint could not run: ${error instanceof Error ? error.message : String(error)}.`,
-        severity: 'recommendation',
-        status: 'inconclusive',
-        coverage: 'unavailable'
-      }
+      scannerLintNotRun(
+        'eslint',
+        'execution-failed',
+        `Scanner ESLint could not run: ${error instanceof Error ? error.message : String(error)}.`
+      )
     ]
   } finally {
     fs.rmSync(scannerDir, { recursive: true, force: true })

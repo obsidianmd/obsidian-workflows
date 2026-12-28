@@ -242,6 +242,16 @@ describe('main.ts', () => {
     expect(core.error).not.toHaveBeenCalled()
   })
 
+  it('does not say every check passed when one was inconclusive', () => {
+    reportResults(
+      [finding({ status: 'inconclusive', severity: 'warning' })],
+      tempDir,
+      'pr'
+    )
+    expect(core.warning).toHaveBeenCalled()
+    expect(core.info).not.toHaveBeenCalledWith(PR_PASS_MESSAGE)
+  })
+
   it('downgrades policy errors in advisory mode and passes validation', async () => {
     writeValidPlugin(tempDir)
     inspectRegistryMock.mockResolvedValue({
