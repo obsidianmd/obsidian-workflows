@@ -65787,9 +65787,23 @@ export default [
 ];
 `;
 }
+/**
+ * eslint-plugin-obsidianmd caches the API versions it reads from obsidian.d.ts
+ * next to the obsidian package. Releases store them in different shapes, and
+ * the pinned one crashes on a cache left by a newer one.
+ */
+function clearObsidianPluginCache(workspacePath) {
+    const obsidianDir = path$2.join(workspacePath, 'node_modules', 'obsidian');
+    if (!fs$1.existsSync(obsidianDir))
+        return;
+    // pnpm links the package, and the cache is next to the link's target.
+    const cacheDir = path$2.join(fs$1.realpathSync(obsidianDir), '..', '.cache', 'eslint-plugin-obsidianmd');
+    fs$1.rmSync(cacheDir, { recursive: true, force: true });
+}
 async function runScannerEslint(workspacePath) {
     const hasTsconfig = fs$1.existsSync(path$2.join(workspacePath, 'tsconfig.json'));
     await ensureUserDeps(workspacePath);
+    clearObsidianPluginCache(workspacePath);
     info('Installing scanner ESLint dependencies...');
     let scannerDir;
     try {
