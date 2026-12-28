@@ -232,4 +232,35 @@ describe('ESLint findings', () => {
     )
     fs.rmSync(dir, { recursive: true, force: true })
   })
+
+  it.each([
+    ['npm', 'node_modules'],
+    ['pnpm', 'node_modules/.pnpm/obsidian@1.12.3/node_modules']
+  ])(
+    'removes the obsidianmd rule cache before ESLint runs with %s',
+    async (_manager, storeDir) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-test-'))
+      const packageDir = path.join(dir, storeDir, 'obsidian')
+      const linkedDir = path.join(dir, 'node_modules', 'obsidian')
+      const cacheRoot = path.join(dir, storeDir, '.cache')
+      fs.mkdirSync(packageDir, { recursive: true })
+      if (packageDir !== linkedDir) {
+        fs.symlinkSync(packageDir, linkedDir, 'junction')
+      }
+      for (const tool of ['eslint-plugin-obsidianmd', 'other-tool']) {
+        fs.mkdirSync(path.join(cacheRoot, tool), { recursive: true })
+      }
+      execMock.mockResolvedValue(0)
+      let cachesAtRun: string[] = []
+      getExecOutputMock.mockImplementation(async () => {
+        cachesAtRun = fs.readdirSync(cacheRoot)
+        return { exitCode: 0, stdout: '[]', stderr: '' }
+      })
+
+      await runLint(dir, 'plugin', true, 'pr')
+
+      expect(cachesAtRun).toEqual(['other-tool'])
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  )
 })
