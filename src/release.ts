@@ -106,7 +106,7 @@ export function validateManifestConsistency(workspacePath: string): Finding[] {
       ruleId: 'release-manifest-version-mismatch',
       enforcement: 'policy',
       message: `manifest.json version "${manifestVersion}" does not match the release tag "${tag}".`,
-      severity: 'warning',
+      severity: 'error',
       status: 'failed',
       coverage: 'partial',
       check: 'release'
