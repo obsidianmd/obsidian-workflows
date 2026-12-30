@@ -18,6 +18,8 @@ import {
 import { writeJobSummary } from './summary.js'
 import type { ActionInputs, Finding, RunMode } from './types.js'
 
+const INCONCLUSIVE_MESSAGE =
+  'No errors found, but some checks could not run. See the annotations above.'
 export const PR_PASS_MESSAGE =
   "All checks in this Action's PR scope passed. Release-only checks did not run."
 const ADVISORY_HELP =
@@ -243,7 +245,9 @@ export function reportResults(
   const recommendations = failed.filter(
     (result) => result.severity === 'recommendation'
   ).length
-  if (errors === 0) {
+  if (results.some((result) => result.status === 'inconclusive')) {
+    if (errors === 0) core.info(INCONCLUSIVE_MESSAGE)
+  } else if (errors === 0) {
     core.info(
       mode === 'pr'
         ? PR_PASS_MESSAGE

@@ -65483,6 +65483,30 @@ async function createScannerDepsDir(deps) {
     }
     return tempDir;
 }
+/** Returns the error a linter died with, without its stack trace. */
+function crashReason(stderr) {
+    const lines = stderr.split('\n').map((line) => line.trim());
+    const start = lines.findIndex((line) => /^(\w*Error|FATAL ERROR)\b/.test(line));
+    if (start === -1)
+        return 'See the log for its output.';
+    const length = lines
+        .slice(start)
+        .findIndex((line) => line === '' || /^(at |-----)/.test(line));
+    return lines
+        .slice(start, length === -1 ? undefined : start + length)
+        .join(' ');
+}
+function scannerLintNotRun(linter, failure, message) {
+    return {
+        ruleId: `scanner-${linter}-${failure}`,
+        enforcement: 'policy',
+        check: `scanner-${linter}`,
+        message,
+        severity: 'warning',
+        status: 'inconclusive',
+        coverage: 'unavailable'
+    };
+}
 async function runUserLint(workspacePath) {
     const results = [];
     const pkgPath = path$2.join(workspacePath, 'package.json');
@@ -65547,15 +65571,7 @@ async function runScannerStylelint(workspacePath, projectType, minAppVersion) {
     }
     catch {
         return [
-            {
-                ruleId: 'scanner-stylelint-setup-failed',
-                enforcement: 'policy',
-                message: 'Failed to install scanner stylelint dependencies.',
-                severity: 'recommendation',
-                status: 'inconclusive',
-                coverage: 'unavailable',
-                check: 'scanner-stylelint'
-            }
+            scannerLintNotRun('stylelint', 'setup-failed', 'Failed to install scanner stylelint dependencies, so its checks did not run.')
         ];
     }
     const configPath = path$2.join(workspacePath, '.stylelintrc.scanner.json');
@@ -65605,28 +65621,12 @@ async function runScannerStylelint(workspacePath, projectType, minAppVersion) {
             // Report execution uncertainty rather than assigning malformed tool output to the author.
         }
         return [
-            {
-                ruleId: 'scanner-stylelint-execution-failed',
-                enforcement: 'policy',
-                check: 'scanner-stylelint',
-                message: `Scanner Stylelint did not produce usable JSON (exit code ${output.exitCode}).`,
-                severity: 'recommendation',
-                status: 'inconclusive',
-                coverage: 'unavailable'
-            }
+            scannerLintNotRun('stylelint', 'execution-failed', `Scanner Stylelint did not produce usable JSON (exit code ${output.exitCode}), so its checks did not run. ${crashReason(output.stderr)}`)
         ];
     }
     catch (error) {
         return [
-            {
-                ruleId: 'scanner-stylelint-execution-failed',
-                enforcement: 'policy',
-                check: 'scanner-stylelint',
-                message: `Scanner Stylelint could not run: ${error instanceof Error ? error.message : String(error)}.`,
-                severity: 'recommendation',
-                status: 'inconclusive',
-                coverage: 'unavailable'
-            }
+            scannerLintNotRun('stylelint', 'execution-failed', `Scanner Stylelint could not run: ${error instanceof Error ? error.message : String(error)}.`)
         ];
     }
     finally {
@@ -65797,15 +65797,7 @@ async function runScannerEslint(workspacePath) {
     }
     catch {
         return [
-            {
-                ruleId: 'scanner-eslint-setup-failed',
-                enforcement: 'policy',
-                message: 'Failed to install scanner ESLint dependencies.',
-                severity: 'recommendation',
-                status: 'inconclusive',
-                coverage: 'unavailable',
-                check: 'scanner-eslint'
-            }
+            scannerLintNotRun('eslint', 'setup-failed', 'Failed to install scanner ESLint dependencies, so its checks did not run.')
         ];
     }
     const configContent = buildScannerEslintConfig(hasTsconfig);
@@ -65871,28 +65863,12 @@ async function runScannerEslint(workspacePath) {
             // Report execution uncertainty rather than assigning malformed tool output to the author.
         }
         return [
-            {
-                ruleId: 'scanner-eslint-execution-failed',
-                enforcement: 'policy',
-                check: 'scanner-eslint',
-                message: `Scanner ESLint did not produce usable JSON (exit code ${output.exitCode}).`,
-                severity: 'recommendation',
-                status: 'inconclusive',
-                coverage: 'unavailable'
-            }
+            scannerLintNotRun('eslint', 'execution-failed', `Scanner ESLint did not produce usable JSON (exit code ${output.exitCode}), so its checks did not run. ${crashReason(output.stderr)}`)
         ];
     }
     catch (error) {
         return [
-            {
-                ruleId: 'scanner-eslint-execution-failed',
-                enforcement: 'policy',
-                check: 'scanner-eslint',
-                message: `Scanner ESLint could not run: ${error instanceof Error ? error.message : String(error)}.`,
-                severity: 'recommendation',
-                status: 'inconclusive',
-                coverage: 'unavailable'
-            }
+            scannerLintNotRun('eslint', 'execution-failed', `Scanner ESLint could not run: ${error instanceof Error ? error.message : String(error)}.`)
         ];
     }
     finally {
@@ -117134,6 +117110,7 @@ async function writeJobSummary(findings, mode, projectType, strict) {
     await summary.write();
 }
 
+const INCONCLUSIVE_MESSAGE = 'No errors found, but some checks could not run. See the annotations above.';
 const PR_PASS_MESSAGE = "All checks in this Action's PR scope passed. Release-only checks did not run.";
 const ADVISORY_HELP = 'Advisory only: set `strict: true` to enforce this policy finding.';
 function applyEnforcement(findings, strict) {
@@ -117287,7 +117264,11 @@ function reportResults(results, workspacePath, mode) {
     const errors = failed.filter((result) => result.severity === 'error').length;
     const warnings = failed.filter((result) => result.severity === 'warning').length;
     const recommendations = failed.filter((result) => result.severity === 'recommendation').length;
-    if (errors === 0) {
+    if (results.some((result) => result.status === 'inconclusive')) {
+        if (errors === 0)
+            info(INCONCLUSIVE_MESSAGE);
+    }
+    else if (errors === 0) {
         info(mode === 'pr'
             ? PR_PASS_MESSAGE
             : "All checks in this Action's release scope passed.");
